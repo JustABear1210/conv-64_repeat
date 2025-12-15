@@ -207,6 +207,8 @@ int MoveDataDMA64(u64 * source, u64 * destination, int num) {
 	volatile u32 CntValue1;
 
 	// PS DMA related definitions
+	// reset timer
+	XScuTimer_RestartTimer(TimerInstancePtr);
 
 	XDmaPs_Cmd DmaCmd = {
 		.ChanCtrl = {
@@ -224,14 +226,14 @@ int MoveDataDMA64(u64 * source, u64 * destination, int num) {
 	// Setup DMA Controller
 	DmaCfg = XDmaPs_LookupConfig(DMA0_ID);
 	if (!DmaCfg) {
-		xil_printf("Lookup DMAC %d failed\r\n", DMA0_ID);
+		//xil_printf("Lookup DMAC %d failed\r\n", DMA0_ID);
 		return XST_FAILURE;
 	}
 
 	Status = XDmaPs_CfgInitialize(&Dma,DmaCfg,DmaCfg->BaseAddress);
 
 	if (Status) {
-		xil_printf("XDmaPs_CfgInitialize failed\r\n");
+		//xil_printf("XDmaPs_CfgInitialize failed\r\n");
 		return XST_FAILURE;
 	}
 
@@ -245,7 +247,7 @@ int MoveDataDMA64(u64 * source, u64 * destination, int num) {
 
 
 		if (debug_flag)
-			print("Setting up interrupt system\r\n");
+			//print("Setting up interrupt system\r\n");
 
 		Status = SetupIntrSystem(&Gic, &Dma);
 		if (Status != XST_SUCCESS) {
@@ -257,18 +259,17 @@ int MoveDataDMA64(u64 * source, u64 * destination, int num) {
 		XDmaPs_SetDoneHandler(&Dma,0,DmaDoneHandler,0);
 		Status = XDmaPs_Start(&Dma, Channel, &DmaCmd, 0);	// release DMA buffer as we are done
 
-		// reset timer
-		XScuTimer_RestartTimer(TimerInstancePtr);
+
 
 		while ((Done==0) & (Error==0));
 
 		if (Error)
-			print("Error occurred during DMA transfer\r\n");
+			//print("Error occurred during DMA transfer\r\n");
 
 		CntValue1 = XScuTimer_GetCounterValue(TimerInstancePtr);
 
 		if (debug_flag)
-			print("Transfer complete\r\n");
+			//print("Transfer complete\r\n");
 		// Disable the interrupt for the device
 		XScuGic_Disable(&Gic, XPAR_XDMAPS_0_DONE_INTR_0);
 
@@ -354,33 +355,6 @@ int MoveDataDMA32(u32 * source, u32 * destination, int num) {
 		return CntValue1;
 }
 
-void myip_run_K_in_hw(int K, int accum_mode)
-{
-    // 1. reset 一次
-    // rst_core = 1  (bit2 = 1 → 0x00000004)
-    Xil_Out32(XPAR_MYIP_0_S00_AXI_BASEADDR + 0x00, 0x00000004);
-    usleep(1);
-    // rst_core = 0  (全部清成 0)
-    Xil_Out32(XPAR_MYIP_0_S00_AXI_BASEADDR + 0x00, 0x00000000);
-
-    // 2. 設定 K / mode
-    // K 寫到 reg2_repeat (offset 0x08)
-    Xil_Out32(XPAR_MYIP_0_S00_AXI_BASEADDR + 0x08, (u32)K);
-    // mode 寫到 reg3_mode (offset 0x0C)，只用到 bit0
-    Xil_Out32(XPAR_MYIP_0_S00_AXI_BASEADDR + 0x0C, (u32)(accum_mode & 0x1));
-
-    // 3. start 一次
-    // op_st = 1 (bit0=1 → 0x00000001)
-    Xil_Out32(XPAR_MYIP_0_S00_AXI_BASEADDR + 0x00, 0x00000001);
-
-    // 4. 等「全部 K 輪」跑完：status 的 bit0 = done_lat
-    while ((Xil_In32(XPAR_MYIP_0_S00_AXI_BASEADDR + 0x04) & 0x00000001) == 0) {
-        // busy-wait
-    }
-
-    // 5. 清掉 done_lat（W1C：寫 1 清除 bit0）
-    Xil_Out32(XPAR_MYIP_0_S00_AXI_BASEADDR + 0x04, 0x00000001);
-}
 
 int main (void) {
 
@@ -485,24 +459,22 @@ int main (void) {
 	Xil_Out32(XPAR_MYIP_0_S00_AXI_BASEADDR, 0x00000001) ; // op_st = 1
 
 	while(Xil_In32(XPAR_MYIP_0_S00_AXI_BASEADDR + 4) == 0) {
-			/*
-			if (!sw_done) {
-				fourbyfour_sw(inputa, SoftwareOutput, 32);
+		if (!sw_done) {
+			fourbyfour_sw(inputa, SoftwareOutput, 32);
 
-				sw_done = 1;   // 只算一次（或拆小塊多次算）
-			}
-			*/
+			sw_done = 1;   // 只算一次（或拆小塊多次算）
+		}
 	}
 	Xil_Out32(XPAR_MYIP_0_S00_AXI_BASEADDR, 0x00000000) ; // slv_reg0 = 0(no operation)
 
 
     XTime_GetTime(&t2);
-    fourbyfour_sw(inputa, SoftwareOutput, 32);
+    //fourbyfour_sw(inputa, SoftwareOutput, 32);
     int output_num = input_num -15;
     XTime_GetTime(&t3);
     int dma_tick2 = MoveDataDMA64(bram_out0_destination, HardwareOutput, output_num) ;
     XTime_GetTime(&t4);
-    //fourbyfour_sw(inputa, SoftwareOutput, input_num);
+
 
 
 
@@ -540,10 +512,14 @@ int main (void) {
 
     double dma_us2 = (double)dma_tick2 * 1e6 / (double)XPAR_XUARTPS_0_UART_CLK_FREQ_HZ;
     double dma_cycles_50_2 = dma_us2 * 50.0;
-    printf("first DMA time: ~%.0f cycles @50MHz (~%.2f us, %d ticks)\n", dma_cycles_50_1, dma_us1, dma_tick1);
+    //printf("first DMA time: ~%.0f cycles @50MHz (~%.2f us, %d ticks)\n", dma_cycles_50_1, dma_us1, dma_tick1);
+    //printf("first DMA time(DMA counter):%d ticks\n",dma_tick1);
+    printf("first DMA time(Xtime):%llu us\n",us1);
     printf("(%d rounds) hardware compute time: %llu cycles (~%llu us)\n",repeat, cycles2, us2);
     printf("software compute time: %llu cycles (~%llu us)\n", cycles3, us3);
-    printf("second DMA time: ~%.0f cycles @50MHz (~%.2f us, %d ticks)\n", dma_cycles_50_2, dma_us2, dma_tick2);
+    //printf("second DMA time: ~%.0f cycles @50MHz (~%.2f us, %d ticks)\n", dma_cycles_50_2, dma_us2, dma_tick2);
+    //printf("second DMA time(DMA counter):%d ticks\n",dma_tick2);
+    printf("second DMA time(Xtime):%llu us\n",us4);
     printf("total time: %llu cycles (~%llu us)\n", cycles5, us5);
 
     return 0;
